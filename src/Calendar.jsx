@@ -1,11 +1,11 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { useStore } from './store.jsx'
-import { DAY, HOUR, daysBetween, formatClock, formatDate, formatDuration, formatTime, toDateKey } from './utils.js'
+import { DAY, HOUR, daysBetween, formatClock, formatDate, formatDuration, formatTime, getCycleEvents, toDateKey } from './utils.js'
 
 const BACKUP_EVERY = 30 * DAY
 const DOW = ['일', '월', '화', '수', '목', '금', '토']
 
-export default function Calendar({ onLogEvent, onItems, onAddEvent, onEditEvent, onEditFasting, onSettings, onFastingGoal }) {
+export default function Calendar({ onLogEvent, onItems, onAddEvent, onEditEvent, onEditFasting, onEditFastingStart, onSettings, onFastingGoal }) {
   const { data, lastBackup, endMeal, startEating } = useStore()
   const now = new Date()
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() })
@@ -164,9 +164,7 @@ export default function Calendar({ onLogEvent, onItems, onAddEvent, onEditEvent,
       .map(item => {
         const cat = data.categories.find(c => c.id === item.categoryId)
         const itemColor = item.color || cat?.color || '#5B7FFF'
-        const lastEvt = data.events
-          .filter(e => e.itemId === item.id)
-          .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))[0]
+        const lastEvt = getCycleEvents(data.events, item)[0]
         if (!lastEvt) return { item, color: itemColor, daysLeft: -1, status: 'noRecord' }
         const daysSince = daysBetween(lastEvt.timestamp)
         const daysLeft = item.cycleDays - daysSince
@@ -193,9 +191,13 @@ export default function Calendar({ onLogEvent, onItems, onAddEvent, onEditEvent,
       <main className="content">
         <div className="cal-fasting-bar">
           <span className="cal-fasting-label">{isFasting ? '공복' : '식사'}</span>
-          <span className={`cal-fasting-time ${fastGoalReached ? 'goal' : ''}`}>
-            {isFasting ? formatClock(fastElapsed) : '--:--:--'}
-          </span>
+          {isFasting ? (
+            <button className={`cal-fasting-time ${fastGoalReached ? 'goal' : ''}`} title="시작 시간 수정" onClick={onEditFastingStart}>
+              {formatClock(fastElapsed)}
+            </button>
+          ) : (
+            <span className="cal-fasting-time">--:--:--</span>
+          )}
           {fastGoalReached && <span className="cal-fasting-check">&#10003;</span>}
           {isFasting ? (
             <button className="cal-fasting-meal-btn" onClick={() => startEating()}>음식 섭취</button>
@@ -211,14 +213,16 @@ export default function Calendar({ onLogEvent, onItems, onAddEvent, onEditEvent,
                 <span className="cal-reminder-dot" style={{ backgroundColor: r.color }} />
                 <span className="cal-reminder-name">{r.item.name}</span>
                 <span className="cal-reminder-text">
-                  {r.status === 'noRecord' ? '기록 없음'
+                  {r.status === 'noRecord' ? (r.item.trackOpen ? '개봉 기록 없음' : '기록 없음')
                     : r.status === 'overdue' ? `${Math.abs(r.daysLeft)}일 지남!`
                     : r.status === 'dday' ? 'D-day!'
                     : `D-${r.daysLeft}`}
                 </span>
                 {r.doneToday
-                  ? <span className="cal-reminder-done">오늘 완료</span>
-                  : <button className="cal-reminder-btn" onClick={() => onLogEvent(r.item.id, todayKey)}>완료</button>}
+                  ? <span className="cal-reminder-done">{r.item.trackOpen ? '오늘 개봉' : '오늘 완료'}</span>
+                  : <button className="cal-reminder-btn" onClick={() => onLogEvent(r.item.id, todayKey, r.item.trackOpen ? 'new' : 'use')}>
+                      {r.item.trackOpen ? '개봉' : '완료'}
+                    </button>}
               </div>
             ))}
           </div>

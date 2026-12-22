@@ -5,7 +5,7 @@ import { HOUR, formatClock, formatDate, formatDuration, formatTime } from './uti
 const RADIUS = 52
 const CIRC = 2 * Math.PI * RADIUS
 
-export default function FastingCard({ onGoalSettings, onEditFasting, onAddFasting }) {
+export default function FastingCard({ onGoalSettings, onEditFasting, onEditFastingStart, onAddFasting }) {
   const { data, endMeal, startEating } = useStore()
   const { state, stateTime, goalHours, periods } = data.fasting
   const [now, setNow] = useState(Date.now())
@@ -74,6 +74,7 @@ export default function FastingCard({ onGoalSettings, onEditFasting, onAddFastin
           {stateTime && (
             <div className="fasting-last">
               {isFasting ? '마지막 식사 종료' : '식사 시작'}: {formatTime(stateTime)}
+              {isFasting && <button className="fasting-start-edit" onClick={onEditFastingStart}>수정</button>}
             </div>
           )}
         </div>

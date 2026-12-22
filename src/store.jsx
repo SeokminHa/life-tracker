@@ -253,6 +253,11 @@ export function StoreProvider({ children }) {
         setFasting(() => ({ state: 'fasting', stateTime: new Date().toISOString() }), '공복 시작')
       },
 
+      updateFastingStart(start) {
+        if (dataRef.current.fasting.state !== 'fasting') return
+        setFasting(() => ({ stateTime: start }), '공복 시작 시간을 바꿨어요')
+      },
+
       startEating() {
         const now = new Date().toISOString()
         setFasting(f => ({

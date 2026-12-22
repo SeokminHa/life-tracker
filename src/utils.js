@@ -36,6 +36,12 @@ export function getItemEvents(allEvents, itemId) {
     .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
 }
 
+// A cycle on an open-tracked item is its replacement date, so using the product must not restart it.
+export function getCycleEvents(allEvents, item) {
+  const events = getItemEvents(allEvents, item.id)
+  return item.trackOpen ? events.filter(e => e.type === 'new') : events
+}
+
 export function getLastEvent(allEvents, itemId) {
   return getItemEvents(allEvents, itemId)[0] || null
 }
@@ -45,10 +51,7 @@ export function formatDaysAgo(ts) {
   if (days < 0) return `${-days}일 후`
   if (days === 0) return '오늘'
   if (days === 1) return '어제'
-  if (days < 14) return `${days}일 전`
-  if (days < 60) return `${Math.floor(days / 7)}주 전`
-  if (days < 365) return `${Math.floor(days / 30)}개월 전`
-  return `${Math.floor(days / 365)}년 전`
+  return `${days}일 전`
 }
 
 export function formatDuration(ms) {

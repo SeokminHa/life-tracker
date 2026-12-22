@@ -3,7 +3,7 @@ import { useStore } from './store.jsx'
 import { formatDaysAgo, getItemEvents, toDateKey } from './utils.js'
 import FastingCard from './FastingCard.jsx'
 
-export default function Home({ onViewItem, onLogEvent, onAddItem, onAddCategory, onEditCategory, onFastingGoal, onEditFasting, onAddFasting }) {
+export default function Home({ onViewItem, onLogEvent, onAddItem, onAddCategory, onEditCategory, onFastingGoal, onEditFasting, onEditFastingStart, onAddFasting }) {
   const { data, reorderItem } = useStore()
   const dragRef = useRef(null)
   const justDraggedRef = useRef(false)
@@ -78,7 +78,7 @@ export default function Home({ onViewItem, onLogEvent, onAddItem, onAddCategory,
       </header>
 
       <main className="content">
-        <FastingCard onGoalSettings={onFastingGoal} onEditFasting={onEditFasting} onAddFasting={onAddFasting} />
+        <FastingCard onGoalSettings={onFastingGoal} onEditFasting={onEditFasting} onEditFastingStart={onEditFastingStart} onAddFasting={onAddFasting} />
 
         {data.categories.map(cat => {
           const items = data.items.filter(i => i.categoryId === cat.id)

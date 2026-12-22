@@ -27,11 +27,11 @@ function ModalOverlay({ children, onClose }) {
   )
 }
 
-function LogEventModal({ itemId, presetDate, onClose }) {
+function LogEventModal({ itemId, presetDate, presetType = 'use', onClose }) {
   const { data, logEvent } = useStore()
   const item = data.items.find(i => i.id === itemId)
   const [memo, setMemo] = useState('')
-  const [type, setType] = useState('use')
+  const [type, setType] = useState(presetType)
   const [date, setDate] = useState(presetDate || toDateKey(Date.now()))
 
   const handleSubmit = e => {
@@ -145,6 +145,7 @@ function AddItemModal({ categoryId, onClose }) {
         </label>
         {useCycle && (
           <>
+            {trackOpen && <p className="settings-note">개봉한 날부터 세요. 사용 기록은 주기에 영향을 주지 않아요.</p>}
             <div className="cycle-presets">
               {[{ l: '1주', d: 7 }, { l: '2주', d: 14 }, { l: '1개월', d: 30 }, { l: '3개월', d: 90 }].map(p => (
                 <button
@@ -293,6 +294,7 @@ function EditItemModal({ itemId, onClose, onDeleted }) {
         </label>
         {useCycle && (
           <>
+            {trackOpen && <p className="settings-note">개봉한 날부터 세요. 사용 기록은 주기에 영향을 주지 않아요.</p>}
             <div className="cycle-presets">
               {[{ l: '1주', d: 7 }, { l: '2주', d: 14 }, { l: '1개월', d: 30 }, { l: '3개월', d: 90 }].map(p => (
                 <button
@@ -625,6 +627,47 @@ function FastingPeriodModal({ periodId, onClose }) {
   )
 }
 
+function FastingStartModal({ onClose }) {
+  const { data, updateFastingStart } = useStore()
+  const { state, stateTime } = data.fasting
+  const [start, setStart] = useState(() => stateTime ? toLocalInput(stateTime) : '')
+
+  if (state !== 'fasting') return null
+
+  const elapsed = Date.now() - new Date(start)
+  const error = !start ? '시작 시간을 입력해 주세요'
+    : elapsed < 0 ? '시작 시간이 미래예요'
+    : null
+
+  const handleSubmit = e => {
+    e.preventDefault()
+    if (error) return
+    if (start !== toLocalInput(stateTime)) updateFastingStart(new Date(start).toISOString())
+    onClose()
+  }
+
+  return (
+    <ModalOverlay onClose={onClose}>
+      <form onSubmit={handleSubmit}>
+        <h2 className="modal-title">공복 시작 시간 수정</h2>
+
+        <label className="field-label">공복 시작 (식사 종료)</label>
+        <input type="datetime-local" className="field-input" value={start} onChange={e => setStart(e.target.value)} />
+
+        <div className={`fasting-edit-dur ${error ? 'error' : ''}`}>
+          {error || `지금까지 공복: ${formatDuration(elapsed)}`}
+        </div>
+
+        <div className="modal-actions">
+          <div className="spacer" />
+          <button type="button" className="btn btn-ghost" onClick={onClose}>취소</button>
+          <button type="submit" className="btn btn-primary" disabled={!!error}>저장</button>
+        </div>
+      </form>
+    </ModalOverlay>
+  )
+}
+
 function ItemPickerModal({ date, onSelect, onClose }) {
   const { data } = useStore()
 
@@ -714,9 +757,9 @@ export default function App() {
   const activeTab = view.type === 'detail' ? view.from : view.type
   const viewItem = from => itemId => setView({ type: 'detail', itemId, from })
 
-  const quickLog = (itemId, dateKey) => {
+  const quickLog = (itemId, dateKey, type) => {
     if (data.items.find(i => i.id === itemId)?.trackOpen) {
-      setModal({ type: 'logEvent', itemId, presetDate: dateKey })
+      setModal({ type: 'logEvent', itemId, presetDate: dateKey, presetType: type })
     } else {
       logEvent(itemId, dateKey)
       closeModal()
@@ -725,6 +768,7 @@ export default function App() {
 
   const openEditEvent = eventId => setModal({ type: 'editEvent', eventId })
   const openEditFasting = periodId => setModal({ type: 'fastingPeriod', periodId })
+  const openFastingStart = () => setModal({ type: 'fastingStart' })
   const openGoal = () => setModal({ type: 'fastingGoal' })
 
   return (
@@ -742,6 +786,7 @@ export default function App() {
           onAddEvent={date => setModal({ type: 'pickItem', date })}
           onEditEvent={openEditEvent}
           onEditFasting={openEditFasting}
+          onEditFastingStart={openFastingStart}
           onSettings={() => setModal({ type: 'settings' })}
           onFastingGoal={openGoal}
         />
@@ -756,6 +801,7 @@ export default function App() {
           onEditCategory={id => setModal({ type: 'editCategory', categoryId: id })}
           onFastingGoal={openGoal}
           onEditFasting={openEditFasting}
+          onEditFastingStart={openFastingStart}
           onAddFasting={() => openEditFasting(null)}
         />
       )}
@@ -791,7 +837,8 @@ export default function App() {
       )}
       {modal?.type === 'editEvent' && <EditEventModal eventId={modal.eventId} onClose={closeModal} />}
       {modal?.type === 'fastingPeriod' && <FastingPeriodModal periodId={modal.periodId} onClose={closeModal} />}
-      {modal?.type === 'logEvent' && <LogEventModal itemId={modal.itemId} presetDate={modal.presetDate} onClose={closeModal} />}
+      {modal?.type === 'fastingStart' && <FastingStartModal onClose={closeModal} />}
+      {modal?.type === 'logEvent' && <LogEventModal itemId={modal.itemId} presetDate={modal.presetDate} presetType={modal.presetType} onClose={closeModal} />}
       {modal?.type === 'addItem' && <AddItemModal categoryId={modal.categoryId} onClose={closeModal} />}
       {modal?.type === 'addCategory' && <AddCategoryModal onClose={closeModal} />}
       {modal?.type === 'editItem' && <EditItemModal itemId={modal.itemId} onClose={closeModal} onDeleted={() => setView({ type: view.from })} />}

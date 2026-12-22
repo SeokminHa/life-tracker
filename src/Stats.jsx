@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useStore } from './store.jsx'
-import { HOUR, daysBetween, formatDuration, getItemEvents, shiftDateKey, toDateKey } from './utils.js'
+import { HOUR, daysBetween, formatDuration, getCycleEvents, getItemEvents, shiftDateKey, toDateKey } from './utils.js'
 
 const RANGES = [7, 30, 90]
 const DOW = ['일', '월', '화', '수', '목', '금', '토']
@@ -46,12 +46,16 @@ export default function Stats({ onViewItem }) {
   const rows = data.items.map(item => {
     const cat = data.categories.find(c => c.id === item.categoryId)
     const events = getItemEvents(data.events, item.id)
-    const span = events.length > 1 ? daysBetween(events[events.length - 1].timestamp, events[0].timestamp) : 0
+    // Compare like with like: a replacement goal is measured against openings, not daily use.
+    const byOpen = item.trackOpen && item.cycleDays > 0
+    const paced = byOpen ? getCycleEvents(data.events, item) : events
+    const span = paced.length > 1 ? daysBetween(paced[paced.length - 1].timestamp, paced[0].timestamp) : 0
     return {
       item,
       color: item.color || cat?.color || '#5B7FFF',
       count: events.filter(e => inRange(e.timestamp)).length,
-      interval: span > 0 ? Math.round(span / (events.length - 1) * 10) / 10 : null,
+      byOpen,
+      interval: span > 0 ? Math.round(span / (paced.length - 1) * 10) / 10 : null,
     }
   }).sort((a, b) => b.count - a.count)
   const maxCount = Math.max(1, ...rows.map(r => r.count))
@@ -120,7 +124,9 @@ export default function Stats({ onViewItem }) {
                 <span className="freq-fill" style={{ width: `${r.count / maxCount * 100}%`, backgroundColor: r.color }} />
               </span>
               <span className="freq-sub">
-                {r.interval ? `평균 ${r.interval}일마다` : '평균 간격은 기록 2개부터'}
+                {r.interval
+                  ? `평균 ${r.interval}일마다${r.byOpen ? ' 개봉' : ''}`
+                  : `평균 간격은 ${r.byOpen ? '개봉 ' : ''}기록 2개부터`}
                 {r.item.cycleDays > 0 && ` · 목표 ${r.item.cycleDays}일`}
               </span>
             </button>
