@@ -1,9 +1,9 @@
 import { useState, useRef } from 'react'
 import { useStore } from './store.jsx'
-import { getLastEvent, formatTimeAgo, getItemEvents, formatDuration } from './utils.js'
+import { formatDaysAgo, getItemEvents, toDateKey } from './utils.js'
 import FastingCard from './FastingCard.jsx'
 
-export default function Home({ onBack, onViewItem, onLogEvent, onAddItem, onAddCategory, onEditCategory, onFastingGoal, onEditFasting }) {
+export default function Home({ onViewItem, onLogEvent, onAddItem, onAddCategory, onEditCategory, onFastingGoal, onEditFasting, onAddFasting }) {
   const { data, reorderItem } = useStore()
   const dragRef = useRef(null)
   const justDraggedRef = useRef(false)
@@ -73,13 +73,12 @@ export default function Home({ onBack, onViewItem, onLogEvent, onAddItem, onAddC
   return (
     <div className="home">
       <header className="header">
-        <button className="back-btn" onClick={onBack}>&#8592;</button>
-        <h1 className="header-title">항목 관리</h1>
-        <button className="header-btn" onClick={onAddCategory} title="Add category">+</button>
+        <h1 className="header-title">항목</h1>
+        <button className="header-btn" onClick={onAddCategory} title="카테고리 추가">+</button>
       </header>
 
       <main className="content">
-        <FastingCard onGoalSettings={onFastingGoal} onEditFasting={onEditFasting} />
+        <FastingCard onGoalSettings={onFastingGoal} onEditFasting={onEditFasting} onAddFasting={onAddFasting} />
 
         {data.categories.map(cat => {
           const items = data.items.filter(i => i.categoryId === cat.id)
@@ -96,11 +95,7 @@ export default function Home({ onBack, onViewItem, onLogEvent, onAddItem, onAddC
 
               <div className="item-list">
                 {items.map((item, idx) => {
-                  const lastEvt = getLastEvent(data.events, item.id)
                   const events = getItemEvents(data.events, item.id)
-                  const daysSince = lastEvt
-                    ? Math.floor((Date.now() - new Date(lastEvt.timestamp)) / 86400000)
-                    : null
 
                   return (
                     <div
@@ -122,18 +117,8 @@ export default function Home({ onBack, onViewItem, onLogEvent, onAddItem, onAddC
                           <div className="item-product">{item.currentProduct}</div>
                         )}
                         <div className="item-meta">
-                          {lastEvt ? (
-                            <>
-                              <span className="item-ago">{formatTimeAgo(lastEvt.timestamp)}</span>
-                              {daysSince > 0 && (
-                                <span className="item-in-use">
-                                  &middot; {formatDuration(Date.now() - new Date(lastEvt.timestamp))}
-                                </span>
-                              )}
-                              {events.length >= 2 && (
-                                <span className="item-count">&middot; {events.length}회</span>
-                              )}
-                            </>
+                          {events.length > 0 ? (
+                            <span className="item-ago">{formatDaysAgo(events[0].timestamp)} &middot; {events.length}회</span>
                           ) : (
                             <span className="item-ago faded">기록 없음</span>
                           )}
@@ -142,7 +127,7 @@ export default function Home({ onBack, onViewItem, onLogEvent, onAddItem, onAddC
                       <button
                         className="log-btn"
                         style={{ backgroundColor: (item.color || cat.color) + '18', color: item.color || cat.color }}
-                        onClick={e => { e.stopPropagation(); onLogEvent(item.id) }}
+                        onClick={e => { e.stopPropagation(); onLogEvent(item.id, toDateKey(Date.now())) }}
                       >
                         +
                       </button>

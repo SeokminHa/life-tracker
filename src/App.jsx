@@ -1,8 +1,11 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useStore } from './store.jsx'
 import Home from './Home.jsx'
 import ItemDetail from './ItemDetail.jsx'
 import Calendar from './Calendar.jsx'
+import Stats from './Stats.jsx'
+import Toast from './Toast.jsx'
+import { HOUR, formatDate, formatDuration, noonOf, toDateKey, toLocalInput } from './utils.js'
 
 const ICON_OPTIONS = ['🍽️', '🥗', '💊', '🧴', '🧖', '💅', '✂️', '🏠', '📋', '🧹', '🏋️', '🚗', '📚', '🎵', '💰', '❤️', '🌱', '🐾', '👕', '🦷', '🧼', '🩺', '☕', '🍷']
 const COLOR_OPTIONS = [
@@ -29,11 +32,11 @@ function LogEventModal({ itemId, presetDate, onClose }) {
   const item = data.items.find(i => i.id === itemId)
   const [memo, setMemo] = useState('')
   const [type, setType] = useState('use')
-  const [date, setDate] = useState(presetDate || new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(presetDate || toDateKey(Date.now()))
 
   const handleSubmit = e => {
     e.preventDefault()
-    logEvent(itemId, memo.trim(), new Date(date + 'T12:00:00').toISOString(), type)
+    logEvent(itemId, date, memo.trim(), type)
     onClose()
   }
 
@@ -55,7 +58,7 @@ function LogEventModal({ itemId, presetDate, onClose }) {
         )}
 
         <label className="field-label">날짜</label>
-        <input type="date" className="field-input" value={date} onChange={e => setDate(e.target.value)} />
+        <input type="date" className="field-input" value={date} onChange={e => setDate(e.target.value)} required />
 
         <label className="field-label">메모 (선택)</label>
         <input
@@ -417,12 +420,13 @@ function FastingGoalModal({ onClose }) {
           ))}
         </div>
 
-        <label className="field-label">목표 시간 (hours)</label>
+        <label className="field-label">목표 시간</label>
         <input
           type="number"
           className="field-input"
           min="1"
           max="48"
+          required
           value={hours}
           onChange={e => setHours(e.target.value)}
         />
@@ -437,49 +441,64 @@ function FastingGoalModal({ onClose }) {
 }
 
 function SettingsModal({ onClose }) {
-  const { exportData, importData } = useStore()
+  const { lastBackup, exportData, importData, markBackedUp, notify } = useStore()
   const fileRef = useRef(null)
+  const stamp = toDateKey(Date.now())
+
+  // Chrome refuses to share .json, so the shared copy goes out as .txt; import accepts both.
+  const shareFile = () => new File([exportData()], `life-tracker-${stamp}.txt`, { type: 'text/plain' })
+  const canShare = !!navigator.canShare?.({ files: [new File([''], 'a.txt', { type: 'text/plain' })] })
+
+  const handleShare = async () => {
+    try {
+      await navigator.share({ files: [shareFile()], title: 'Life Tracker 백업' })
+      markBackedUp()
+    } catch (e) {
+      if (e.name !== 'AbortError') notify('공유하지 못했어요. 파일로 저장해 주세요')
+    }
+  }
 
   const handleExport = () => {
-    const json = exportData()
-    const blob = new Blob([json], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
+    const url = URL.createObjectURL(new Blob([exportData()], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = `life-tracker-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `life-tracker-${stamp}.json`
     a.click()
-    URL.revokeObjectURL(url)
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+    markBackedUp()
   }
 
   const handleImport = async e => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file) return
     const text = await file.text()
-    if (importData(text)) {
-      alert('Data imported successfully!')
-      onClose()
-    } else {
-      alert('Invalid backup file.')
-    }
+    if (!confirm('지금 데이터를 백업 파일 내용으로 바꿀까요?')) return
+    if (importData(text)) onClose()
+    else notify('올바른 백업 파일이 아니에요')
   }
 
   return (
     <ModalOverlay onClose={onClose}>
-      <h2 className="modal-title">Settings</h2>
+      <h2 className="modal-title">설정</h2>
 
       <div className="settings-section">
-        <h3 className="settings-heading">Backup &amp; Restore</h3>
-        <button className="btn btn-outline full-width" onClick={handleExport}>
-          Export Data (JSON)
-        </button>
-        <input ref={fileRef} type="file" accept=".json" onChange={handleImport} hidden />
-        <button className="btn btn-outline full-width" onClick={() => fileRef.current?.click()}>
-          Import Data
-        </button>
+        <h3 className="settings-heading">백업</h3>
+        <p className="settings-note">
+          기록은 이 기기에만 저장돼요. 폰을 바꾸거나 브라우저 데이터를 지우면 사라지니 가끔 백업해 두세요.
+          <br />마지막 백업: {lastBackup ? formatDate(lastBackup) : '없음'}
+        </p>
+        {canShare && (
+          <button className="btn btn-primary full-width" onClick={handleShare}>드라이브·카톡으로 보내기</button>
+        )}
+        <button className="btn btn-outline full-width" onClick={handleExport}>파일로 저장</button>
+        <input ref={fileRef} type="file" accept=".json,.txt,application/json,text/plain" onChange={handleImport} hidden />
+        <button className="btn btn-outline full-width" onClick={() => fileRef.current?.click()}>백업 불러오기</button>
       </div>
 
       <div className="modal-actions">
-        <button className="btn btn-ghost" onClick={onClose}>Close</button>
+        <div className="spacer" />
+        <button className="btn btn-ghost" onClick={onClose}>닫기</button>
       </div>
     </ModalOverlay>
   )
@@ -492,7 +511,7 @@ function EditEventModal({ eventId, onClose }) {
 
   const [memo, setMemo] = useState(evt?.memo || '')
   const [type, setType] = useState(evt?.type || 'use')
-  const [date, setDate] = useState(evt ? evt.timestamp.slice(0, 10) : '')
+  const [date, setDate] = useState(evt ? toDateKey(evt.timestamp) : '')
 
   if (!evt) return null
 
@@ -501,16 +520,15 @@ function EditEventModal({ eventId, onClose }) {
     updateEvent(eventId, {
       memo: memo.trim(),
       type,
-      timestamp: new Date(date + 'T12:00:00').toISOString(),
+      date,
+      timestamp: noonOf(date),
     })
     onClose()
   }
 
   const handleDelete = () => {
-    if (confirm('이 기록을 삭제할까요?')) {
-      deleteEvent(eventId)
-      onClose()
-    }
+    deleteEvent(eventId)
+    onClose()
   }
 
   return (
@@ -531,7 +549,7 @@ function EditEventModal({ eventId, onClose }) {
         )}
 
         <label className="field-label">날짜</label>
-        <input type="date" className="field-input" value={date} onChange={e => setDate(e.target.value)} />
+        <input type="date" className="field-input" value={date} onChange={e => setDate(e.target.value)} required />
 
         <label className="field-label">메모 (선택)</label>
         <input
@@ -553,60 +571,54 @@ function EditEventModal({ eventId, onClose }) {
   )
 }
 
-function EditFastingModal({ periodId, onClose }) {
-  const { data, updateFastingPeriod, deleteFastingPeriod } = useStore()
-  const period = (data.fasting?.periods || []).find(p => p.id === periodId)
+function FastingPeriodModal({ periodId, onClose }) {
+  const { data, addFastingPeriod, updateFastingPeriod, deleteFastingPeriod } = useStore()
+  const period = data.fasting.periods.find(p => p.id === periodId)
+  const [start, setStart] = useState(() => toLocalInput(period?.start || Date.now() - data.fasting.goalHours * HOUR))
+  const [end, setEnd] = useState(() => toLocalInput(period?.end || Date.now()))
 
-  const toLocalInput = (iso) => {
-    if (!iso) return ''
-    const d = new Date(iso)
-    const pad = (n) => String(n).padStart(2, '0')
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-  }
+  if (periodId && !period) return null
 
-  const [start, setStart] = useState(toLocalInput(period?.start))
-  const [end, setEnd] = useState(toLocalInput(period?.end))
-
-  if (!period) return null
+  const dur = new Date(end) - new Date(start)
+  const error = !start || !end ? '시작과 종료 시간을 입력해 주세요'
+    : dur <= 0 ? '종료가 시작보다 늦어야 해요'
+    : new Date(end) > new Date() ? '종료 시간이 미래예요'
+    : null
 
   const handleSubmit = e => {
     e.preventDefault()
-    if (!start || !end) return
-    updateFastingPeriod(periodId, new Date(start).toISOString(), new Date(end).toISOString())
+    if (error) return
+    // Untouched fields keep their original instant: local input text is ambiguous when DST ends.
+    const toIso = (value, original) =>
+      original && value === toLocalInput(original) ? original : new Date(value).toISOString()
+    const range = [toIso(start, period?.start), toIso(end, period?.end)]
+    if (period) updateFastingPeriod(periodId, ...range)
+    else addFastingPeriod(...range)
     onClose()
   }
-
-  const handleDelete = () => {
-    if (confirm('이 단식 기록을 삭제할까요?')) {
-      deleteFastingPeriod(periodId)
-      onClose()
-    }
-  }
-
-  const dur = start && end ? Math.max(0, new Date(end) - new Date(start)) : 0
-  const durH = Math.floor(dur / 3600000)
-  const durM = Math.floor((dur % 3600000) / 60000)
 
   return (
     <ModalOverlay onClose={onClose}>
       <form onSubmit={handleSubmit}>
-        <h2 className="modal-title">단식 기록 수정</h2>
+        <h2 className="modal-title">{period ? '단식 기록 수정' : '지난 단식 추가'}</h2>
 
         <label className="field-label">공복 시작 (식사 종료)</label>
-        <input type="datetime-local" className="field-input" value={start} onChange={e => setStart(e.target.value)} required />
+        <input type="datetime-local" className="field-input" value={start} onChange={e => setStart(e.target.value)} />
 
         <label className="field-label">공복 종료 (음식 섭취)</label>
-        <input type="datetime-local" className="field-input" value={end} onChange={e => setEnd(e.target.value)} required />
+        <input type="datetime-local" className="field-input" value={end} onChange={e => setEnd(e.target.value)} />
 
-        {dur > 0 && (
-          <div className="fasting-edit-dur">공복 시간: {durH}시간 {durM}분</div>
-        )}
+        <div className={`fasting-edit-dur ${error ? 'error' : ''}`}>
+          {error || `공복 시간: ${formatDuration(dur)}`}
+        </div>
 
         <div className="modal-actions">
-          <button type="button" className="btn btn-danger" onClick={handleDelete}>삭제</button>
+          {period && (
+            <button type="button" className="btn btn-danger" onClick={() => { deleteFastingPeriod(periodId); onClose() }}>삭제</button>
+          )}
           <div className="spacer" />
           <button type="button" className="btn btn-ghost" onClick={onClose}>취소</button>
-          <button type="submit" className="btn btn-primary">저장</button>
+          <button type="submit" className="btn btn-primary" disabled={!!error}>{period ? '저장' : '추가'}</button>
         </div>
       </form>
     </ModalOverlay>
@@ -619,11 +631,7 @@ function ItemPickerModal({ date, onSelect, onClose }) {
   return (
     <ModalOverlay onClose={onClose}>
       <h2 className="modal-title">기록 추가</h2>
-      <p className="modal-subtitle">{(() => {
-        try {
-          return new Date(date + 'T00:00:00').toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' })
-        } catch { return date }
-      })()}</p>
+      <p className="modal-subtitle">{formatDate(date + 'T12:00:00')} · 누르면 바로 기록돼요</p>
 
       <div className="item-picker-list">
         {data.categories.map(cat => {
@@ -648,7 +656,7 @@ function ItemPickerModal({ date, onSelect, onClose }) {
           )
         })}
         {data.items.length === 0 && (
-          <div className="cal-empty">항목이 없습니다. 항목 관리에서 추가하세요.</div>
+          <div className="cal-empty">아직 항목이 없어요. 아래 항목 탭에서 추가해 주세요.</div>
         )}
       </div>
 
@@ -659,65 +667,139 @@ function ItemPickerModal({ date, onSelect, onClose }) {
   )
 }
 
+const TABS = [
+  { type: 'calendar', icon: '📅', label: '달력' },
+  { type: 'items', icon: '📋', label: '항목' },
+  { type: 'stats', icon: '📊', label: '통계' },
+]
+
+const viewDepth = view => view.type === 'calendar' ? 0 : view.type === 'detail' ? 2 : 1
+
+// Mirrors open screens into browser history so Android's back button closes one layer instead of the app.
+function useBackButton(view, setView, modal, setModal) {
+  const ref = useRef(null)
+  ref.current = { view, modal }
+  const depth = viewDepth(view) + (modal ? 1 : 0)
+
+  useEffect(() => {
+    const current = history.state?.depth || 0
+    for (let d = current + 1; d <= depth; d++) history.pushState({ depth: d }, '')
+    if (current > depth) history.go(depth - current)
+  }, [depth])
+
+  useEffect(() => {
+    const onPop = e => {
+      const target = e.state?.depth || 0
+      let { view, modal } = ref.current
+      if (viewDepth(view) + (modal ? 1 : 0) <= target) return
+      if (modal) modal = null
+      while (viewDepth(view) + (modal ? 1 : 0) > target) {
+        view = view.type === 'detail' ? { type: view.from } : { type: 'calendar' }
+      }
+      setModal(modal)
+      setView(view)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [setView, setModal])
+}
+
 export default function App() {
+  const { data, saveFailed, logEvent } = useStore()
   const [view, setView] = useState({ type: 'calendar' })
   const [modal, setModal] = useState(null)
+  useBackButton(view, setView, modal, setModal)
 
   const closeModal = () => setModal(null)
-  const goCalendar = () => setView({ type: 'calendar' })
-  const goItems = () => setView({ type: 'items' })
+  const activeTab = view.type === 'detail' ? view.from : view.type
+  const viewItem = from => itemId => setView({ type: 'detail', itemId, from })
+
+  const quickLog = (itemId, dateKey) => {
+    if (data.items.find(i => i.id === itemId)?.trackOpen) {
+      setModal({ type: 'logEvent', itemId, presetDate: dateKey })
+    } else {
+      logEvent(itemId, dateKey)
+      closeModal()
+    }
+  }
+
+  const openEditEvent = eventId => setModal({ type: 'editEvent', eventId })
+  const openEditFasting = periodId => setModal({ type: 'fastingPeriod', periodId })
+  const openGoal = () => setModal({ type: 'fastingGoal' })
 
   return (
     <div className="app">
+      {saveFailed && (
+        <button className="notice-row danger" onClick={() => setModal({ type: 'settings' })}>
+          저장 공간이 부족해 저장하지 못했어요. 지금 백업하세요 ›
+        </button>
+      )}
+
       {view.type === 'calendar' && (
         <Calendar
-          onItems={goItems}
+          onItems={() => setView({ type: 'items' })}
+          onLogEvent={quickLog}
           onAddEvent={date => setModal({ type: 'pickItem', date })}
-          onEditEvent={eventId => setModal({ type: 'editEvent', eventId })}
-          onEditFasting={periodId => setModal({ type: 'editFasting', periodId })}
+          onEditEvent={openEditEvent}
+          onEditFasting={openEditFasting}
           onSettings={() => setModal({ type: 'settings' })}
-          onFastingGoal={() => setModal({ type: 'fastingGoal' })}
+          onFastingGoal={openGoal}
         />
       )}
 
       {view.type === 'items' && (
         <Home
-          onBack={goCalendar}
-          onViewItem={id => setView({ type: 'detail', itemId: id })}
-          onLogEvent={id => setModal({ type: 'logEvent', itemId: id })}
+          onViewItem={viewItem('items')}
+          onLogEvent={quickLog}
           onAddItem={catId => setModal({ type: 'addItem', categoryId: catId })}
           onAddCategory={() => setModal({ type: 'addCategory' })}
           onEditCategory={id => setModal({ type: 'editCategory', categoryId: id })}
-          onFastingGoal={() => setModal({ type: 'fastingGoal' })}
-          onEditFasting={periodId => setModal({ type: 'editFasting', periodId })}
+          onFastingGoal={openGoal}
+          onEditFasting={openEditFasting}
+          onAddFasting={() => openEditFasting(null)}
         />
       )}
+
+      {view.type === 'stats' && <Stats onViewItem={viewItem('stats')} />}
 
       {view.type === 'detail' && (
         <ItemDetail
           itemId={view.itemId}
-          onBack={goItems}
+          onBack={() => setView({ type: view.from })}
           onLogEvent={() => setModal({ type: 'logEvent', itemId: view.itemId })}
           onEdit={() => setModal({ type: 'editItem', itemId: view.itemId })}
+          onEditEvent={openEditEvent}
         />
       )}
 
+      <nav className="tab-bar">
+        {TABS.map(t => (
+          <button
+            key={t.type}
+            className={`tab ${activeTab === t.type ? 'active' : ''}`}
+            aria-current={activeTab === t.type ? 'page' : undefined}
+            onClick={() => { setView({ type: t.type }); window.scrollTo(0, 0) }}
+          >
+            <span className="tab-icon">{t.icon}</span>
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
       {modal?.type === 'pickItem' && (
-        <ItemPickerModal
-          date={modal.date}
-          onSelect={itemId => setModal({ type: 'logEvent', itemId, presetDate: modal.date })}
-          onClose={closeModal}
-        />
+        <ItemPickerModal date={modal.date} onSelect={itemId => quickLog(itemId, modal.date)} onClose={closeModal} />
       )}
       {modal?.type === 'editEvent' && <EditEventModal eventId={modal.eventId} onClose={closeModal} />}
-      {modal?.type === 'editFasting' && <EditFastingModal periodId={modal.periodId} onClose={closeModal} />}
+      {modal?.type === 'fastingPeriod' && <FastingPeriodModal periodId={modal.periodId} onClose={closeModal} />}
       {modal?.type === 'logEvent' && <LogEventModal itemId={modal.itemId} presetDate={modal.presetDate} onClose={closeModal} />}
       {modal?.type === 'addItem' && <AddItemModal categoryId={modal.categoryId} onClose={closeModal} />}
       {modal?.type === 'addCategory' && <AddCategoryModal onClose={closeModal} />}
-      {modal?.type === 'editItem' && <EditItemModal itemId={modal.itemId} onClose={closeModal} onDeleted={goItems} />}
+      {modal?.type === 'editItem' && <EditItemModal itemId={modal.itemId} onClose={closeModal} onDeleted={() => setView({ type: view.from })} />}
       {modal?.type === 'editCategory' && <EditCategoryModal categoryId={modal.categoryId} onClose={closeModal} />}
       {modal?.type === 'settings' && <SettingsModal onClose={closeModal} />}
       {modal?.type === 'fastingGoal' && <FastingGoalModal onClose={closeModal} />}
+
+      <Toast />
     </div>
   )
 }

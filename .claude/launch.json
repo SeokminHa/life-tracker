@@ -4,8 +4,8 @@
     {
       "name": "life-tracker",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["vite", "--host", "--port", "5174"],
-      "port": 5174
+      "runtimeArgs": ["vite", "--host", "--port", "5180"],
+      "port": 5180
     }
   ]
 }

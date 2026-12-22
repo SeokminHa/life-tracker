@@ -1,16 +1,12 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { useStore } from './store.jsx'
-import { formatDuration } from './utils.js'
+import { DAY, HOUR, daysBetween, formatClock, formatDate, formatDuration, formatTime, toDateKey } from './utils.js'
 
-function toDateKey(ts) {
-  const d = new Date(ts)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
+const BACKUP_EVERY = 30 * DAY
 const DOW = ['일', '월', '화', '수', '목', '금', '토']
 
-export default function Calendar({ onItems, onAddEvent, onEditEvent, onEditFasting, onSettings, onFastingGoal }) {
-  const { data, endMeal, startEating, resetFasting } = useStore()
+export default function Calendar({ onLogEvent, onItems, onAddEvent, onEditEvent, onEditFasting, onSettings, onFastingGoal }) {
+  const { data, lastBackup, endMeal, startEating } = useStore()
   const now = new Date()
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() })
   const todayKey = toDateKey(now)
@@ -24,21 +20,24 @@ export default function Calendar({ onItems, onAddEvent, onEditEvent, onEditFasti
     return () => clearInterval(id)
   }, [])
 
-  const fasting = data.fasting || {}
-
+  // Android keeps the app alive overnight; without this, "+ 기록" would keep logging to yesterday.
+  const prevTodayRef = useRef(todayKey)
   useEffect(() => {
-    if (fasting.state && fasting.stateTime) {
-      if (Date.now() - new Date(fasting.stateTime).getTime() > 24 * 3600000) resetFasting()
+    if (prevTodayRef.current === todayKey) return
+    if (selected === prevTodayRef.current) {
+      const d = new Date()
+      setSelected(todayKey)
+      setYm({ y: d.getFullYear(), m: d.getMonth() })
     }
-  }, [tick, fasting.state, fasting.stateTime, resetFasting])
+    prevTodayRef.current = todayKey
+  }, [todayKey, selected])
+
+  const fasting = data.fasting
   const isFasting = fasting.state === 'fasting'
-  const fastElapsed = isFasting && fasting.stateTime ? Math.max(0, tick - new Date(fasting.stateTime).getTime()) : 0
-  const fH = Math.floor(fastElapsed / 3600000)
-  const fM = Math.floor((fastElapsed % 3600000) / 60000)
-  const fS = Math.floor((fastElapsed % 60000) / 1000)
-  const fastTimeStr = `${String(fH).padStart(2, '0')}:${String(fM).padStart(2, '0')}:${String(fS).padStart(2, '0')}`
-  const goalMs = (data.fasting?.goalHours || 16) * 3600000
+  const fastElapsed = isFasting ? Math.max(0, tick - new Date(fasting.stateTime).getTime()) : 0
+  const goalMs = fasting.goalHours * HOUR
   const fastGoalReached = isFasting && fastElapsed >= goalMs
+  const needsBackup = data.events.length + fasting.periods.length >= 10 && (!lastBackup || tick - lastBackup > BACKUP_EVERY)
 
   const allEvents = useMemo(() => {
     const list = []
@@ -62,7 +61,7 @@ export default function Calendar({ onItems, onAddEvent, onEditEvent, onEditFasti
       })
     })
 
-    ;(data.fasting?.periods || []).forEach(p => {
+    ;data.fasting.periods.forEach(p => {
       list.push({
         kind: 'fasting',
         itemId: '__fasting__',
@@ -79,7 +78,7 @@ export default function Calendar({ onItems, onAddEvent, onEditEvent, onEditFasti
       })
     })
 
-    if (data.fasting?.state === 'eating' && data.fasting?.stateTime) {
+    if (data.fasting.state === 'eating') {
       list.push({
         kind: 'meal',
         itemId: '__meal__',
@@ -150,13 +149,7 @@ export default function Calendar({ onItems, onAddEvent, onEditEvent, onEditFasti
     .slice()
     .sort((a, b) => new Date(a.time) - new Date(b.time))
 
-  const selectedLabel = (() => {
-    try {
-      return new Date(selected + 'T00:00:00').toLocaleDateString('ko-KR', {
-        month: 'long', day: 'numeric', weekday: 'short',
-      })
-    } catch { return selected }
-  })()
+  const selectedLabel = formatDate(selected + 'T12:00:00')
 
   const itemsWithColor = useMemo(() => {
     return data.items.map(item => {
@@ -175,16 +168,16 @@ export default function Calendar({ onItems, onAddEvent, onEditEvent, onEditFasti
           .filter(e => e.itemId === item.id)
           .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))[0]
         if (!lastEvt) return { item, color: itemColor, daysLeft: -1, status: 'noRecord' }
-        const daysSince = Math.floor((Date.now() - new Date(lastEvt.timestamp).getTime()) / 86400000)
+        const daysSince = daysBetween(lastEvt.timestamp)
         const daysLeft = item.cycleDays - daysSince
         let status = 'normal'
         if (daysLeft < 0) status = 'overdue'
         else if (daysLeft === 0) status = 'dday'
         else if (daysLeft === 1) status = 'warning'
-        return { item, color: itemColor, daysLeft, status }
+        return { item, color: itemColor, daysLeft, status, doneToday: daysSince === 0 }
       })
       .sort((a, b) => a.daysLeft - b.daysLeft)
-  }, [data.items, data.events, data.categories])
+  }, [data.items, data.events, data.categories, todayKey])
 
   return (
     <div className="calendar-view">
@@ -194,15 +187,14 @@ export default function Calendar({ onItems, onAddEvent, onEditEvent, onEditFasti
         <button className="header-btn" onClick={() => setShowFilters(f => !f)} title="필터" style={{ fontSize: '16px' }}>
           {filterIds.size > 0 ? '🔍' : '🔎'}
         </button>
-        <button className="header-btn" onClick={onItems} title="항목 관리" style={{ fontSize: '16px' }}>📋</button>
-        <button className="header-btn" onClick={onSettings} title="Settings" style={{ fontSize: '16px' }}>&#9881;</button>
+        <button className="header-btn" onClick={onSettings} title="설정" style={{ fontSize: '16px' }}>&#9881;</button>
       </header>
 
       <main className="content">
         <div className="cal-fasting-bar">
           <span className="cal-fasting-label">{isFasting ? '공복' : '식사'}</span>
           <span className={`cal-fasting-time ${fastGoalReached ? 'goal' : ''}`}>
-            {isFasting ? fastTimeStr : '--:--:--'}
+            {isFasting ? formatClock(fastElapsed) : '--:--:--'}
           </span>
           {fastGoalReached && <span className="cal-fasting-check">&#10003;</span>}
           {isFasting ? (
@@ -224,8 +216,24 @@ export default function Calendar({ onItems, onAddEvent, onEditEvent, onEditFasti
                     : r.status === 'dday' ? 'D-day!'
                     : `D-${r.daysLeft}`}
                 </span>
+                {r.doneToday
+                  ? <span className="cal-reminder-done">오늘 완료</span>
+                  : <button className="cal-reminder-btn" onClick={() => onLogEvent(r.item.id, todayKey)}>완료</button>}
               </div>
             ))}
+          </div>
+        )}
+
+        {needsBackup && (
+          <button className="notice-row" onClick={onSettings}>
+            {lastBackup ? `백업한 지 ${daysBetween(lastBackup)}일 됐어요` : '아직 백업한 적이 없어요'} · 백업하기 ›
+          </button>
+        )}
+
+        {data.items.length === 0 && (
+          <div className="cal-events start-card">
+            <p>자주 반복하는 일을 항목으로 추가해 보세요.<br />예: 이불 빨래, 비타민, 머리 자르기</p>
+            <button className="btn btn-primary" onClick={onItems}>첫 항목 추가하기</button>
           </div>
         )}
 
@@ -307,9 +315,7 @@ export default function Calendar({ onItems, onAddEvent, onEditEvent, onEditFasti
                   </div>
                   {evt.kind === 'fasting' && evt.fastStart && (
                     <div className="cal-ev-memo">
-                      {new Date(evt.fastStart).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
-                      {' → '}
-                      {new Date(evt.fastEnd).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
+                      {formatTime(evt.fastStart)} → {formatTime(evt.fastEnd)}
                     </div>
                   )}
                   {evt.memo && <div className="cal-ev-memo">{evt.memo}</div>}

@@ -1,17 +1,16 @@
 {
   "name": "Life Tracker",
   "short_name": "Tracker",
-  "description": "Track recurring events in your daily life",
+  "description": "반복되는 일상을 기록하는 앱",
+  "lang": "ko",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f0f2f5",
   "theme_color": "#5B7FFF",
   "orientation": "portrait",
   "icons": [
-    {
-      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📋</text></svg>",
-      "sizes": "any",
-      "type": "image/svg+xml"
-    }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

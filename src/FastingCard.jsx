@@ -1,14 +1,13 @@
 import { useState, useEffect } from 'react'
 import { useStore } from './store.jsx'
-import { formatDuration, formatDate } from './utils.js'
+import { HOUR, formatClock, formatDate, formatDuration, formatTime } from './utils.js'
 
 const RADIUS = 52
 const CIRC = 2 * Math.PI * RADIUS
 
-export default function FastingCard({ onGoalSettings, onEditFasting }) {
-  const { data, endMeal, startEating, resetFasting } = useStore()
-  const fasting = data.fasting || {}
-  const { state, stateTime, goalHours = 16, periods = [] } = fasting
+export default function FastingCard({ onGoalSettings, onEditFasting, onAddFasting }) {
+  const { data, endMeal, startEating } = useStore()
+  const { state, stateTime, goalHours, periods } = data.fasting
   const [now, setNow] = useState(Date.now())
 
   useEffect(() => {
@@ -16,24 +15,14 @@ export default function FastingCard({ onGoalSettings, onEditFasting }) {
     return () => clearInterval(id)
   }, [])
 
-  useEffect(() => {
-    if (state && stateTime) {
-      if (Date.now() - new Date(stateTime).getTime() > 24 * 3600000) resetFasting()
-    }
-  }, [now, state, stateTime, resetFasting])
-
   const isFasting = state === 'fasting'
-  const elapsed = isFasting && stateTime ? Math.max(0, now - new Date(stateTime).getTime()) : 0
-  const h = Math.floor(elapsed / 3600000)
-  const m = Math.floor((elapsed % 3600000) / 60000)
-  const s = Math.floor((elapsed % 60000) / 1000)
-
-  const progress = isFasting && goalHours > 0 ? Math.min(elapsed / (goalHours * 3600000), 1) : 0
+  const goalMs = goalHours * HOUR
+  const elapsed = isFasting ? Math.max(0, now - new Date(stateTime).getTime()) : 0
+  const progress = isFasting ? Math.min(elapsed / goalMs, 1) : 0
   const goalReached = isFasting && progress >= 1
   const accent = goalReached ? '#10B981' : isFasting ? '#5B7FFF' : '#94A3B8'
-  const dashOffset = CIRC * (1 - progress)
 
-  const recentPeriods = periods.slice(-5).reverse()
+  const recentPeriods = [...periods].sort((a, b) => new Date(b.end) - new Date(a.end)).slice(0, 5)
 
   return (
     <div className="fasting-card">
@@ -47,7 +36,7 @@ export default function FastingCard({ onGoalSettings, onEditFasting }) {
       <div className="fasting-body">
         <div className="fasting-ring-wrap">
           <svg viewBox="0 0 120 120" className="fasting-ring">
-            <circle cx="60" cy="60" r={RADIUS} fill="none" stroke="#e5e7eb" strokeWidth="8" />
+            <circle cx="60" cy="60" r={RADIUS} fill="none" stroke="var(--border)" strokeWidth="8" />
             {isFasting && (
               <circle
                 cx="60" cy="60" r={RADIUS}
@@ -56,7 +45,7 @@ export default function FastingCard({ onGoalSettings, onEditFasting }) {
                 strokeWidth="8"
                 strokeLinecap="round"
                 strokeDasharray={CIRC}
-                strokeDashoffset={dashOffset}
+                strokeDashoffset={CIRC * (1 - progress)}
                 transform="rotate(-90 60 60)"
                 style={{ transition: 'stroke-dashoffset 1s linear, stroke 0.3s ease' }}
               />
@@ -71,22 +60,20 @@ export default function FastingCard({ onGoalSettings, onEditFasting }) {
 
         <div className="fasting-info">
           <div className="fasting-time" style={{ color: accent }}>
-            {isFasting
-              ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-              : '--:--:--'}
+            {isFasting ? formatClock(elapsed) : '--:--:--'}
           </div>
           <div className="fasting-status">
             {!state
-              ? '식사 종료를 눌러 시작하세요'
+              ? '식사 종료를 누르면 공복이 시작돼요'
               : state === 'eating'
                 ? '식사 중'
                 : goalReached
-                  ? `목표 달성! (+${Math.floor((elapsed - goalHours * 3600000) / 3600000)}h)`
+                  ? `목표 달성! (+${formatDuration(elapsed - goalMs)})`
                   : '공복 진행 중'}
           </div>
           {stateTime && (
             <div className="fasting-last">
-              {isFasting ? '마지막 식사 종료' : '식사 시작'}: {new Date(stateTime).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
+              {isFasting ? '마지막 식사 종료' : '식사 시작'}: {formatTime(stateTime)}
             </div>
           )}
         </div>
@@ -102,28 +89,25 @@ export default function FastingCard({ onGoalSettings, onEditFasting }) {
         </button>
       )}
 
-      {recentPeriods.length > 0 && (
-        <div className="fasting-history">
-          <div className="fasting-hist-title">일별 최장 공복</div>
-          {recentPeriods.map(p => {
-            const met = p.duration >= goalHours * 3600000
-            return (
-              <div key={p.id} className="fasting-hist-row clickable" onClick={() => onEditFasting && onEditFasting(p.id)}>
-                <span className="fasting-hist-date">{formatDate(p.end)}</span>
-                <span className="fasting-hist-time">
-                  {new Date(p.start).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
-                  {' → '}
-                  {new Date(p.end).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
-                </span>
-                <span className={`fasting-hist-dur ${met ? 'met' : ''}`}>
-                  {formatDuration(p.duration)}
-                  {met && ' ✓'}
-                </span>
-              </div>
-            )
-          })}
+      <div className="fasting-history">
+        <div className="fasting-hist-head">
+          <span className="fasting-hist-title">일별 최장 공복</span>
+          <button className="fasting-goal-btn" onClick={onAddFasting}>+ 지난 기록</button>
         </div>
-      )}
+        {recentPeriods.map(p => {
+          const met = p.duration >= goalMs
+          return (
+            <div key={p.id} className="fasting-hist-row clickable" onClick={() => onEditFasting(p.id)}>
+              <span className="fasting-hist-date">{formatDate(p.end)}</span>
+              <span className="fasting-hist-time">{formatTime(p.start)} → {formatTime(p.end)}</span>
+              <span className={`fasting-hist-dur ${met ? 'met' : ''}`}>
+                {formatDuration(p.duration)}
+                {met && ' ✓'}
+              </span>
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

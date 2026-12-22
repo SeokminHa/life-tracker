@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import { useStore } from './store.jsx'
-import { getItemEvents, formatDate, formatDuration } from './utils.js'
+import { daysBetween, formatDate, getItemEvents } from './utils.js'
 
-export default function ItemDetail({ itemId, onBack, onLogEvent, onEdit }) {
+export default function ItemDetail({ itemId, onBack, onLogEvent, onEdit, onEditEvent }) {
   const { data, deleteEvent } = useStore()
   const item = data.items.find(i => i.id === itemId)
   const category = item ? data.categories.find(c => c.id === item.categoryId) : null
@@ -14,14 +14,14 @@ export default function ItemDetail({ itemId, onBack, onLogEvent, onEdit }) {
     const newEvts = events.filter(e => e.type === 'new')
     const durMap = {}
     for (let i = 0; i < newEvts.length - 1; i++) {
-      durMap[newEvts[i].id] = new Date(newEvts[i].timestamp) - new Date(newEvts[i + 1].timestamp)
+      durMap[newEvts[i].id] = daysBetween(newEvts[i + 1].timestamp, newEvts[i].timestamp)
     }
     const durs = Object.values(durMap)
     return {
       useCount: useEvts.length,
       newCount: newEvts.length,
       newDurMap: durMap,
-      avgNewDur: durs.length > 0 ? durs.reduce((a, b) => a + b, 0) / durs.length : null,
+      avgNewDur: durs.length > 0 ? Math.round(durs.reduce((a, b) => a + b, 0) / durs.length) : null,
       lastNew: newEvts[0] || null,
     }
   }, [events])
@@ -31,14 +31,14 @@ export default function ItemDetail({ itemId, onBack, onLogEvent, onEdit }) {
       <div className="detail">
         <header className="header">
           <button className="back-btn" onClick={onBack}>&#8592;</button>
-          <h1 className="header-title">Not Found</h1>
+          <h1 className="header-title">항목 없음</h1>
         </header>
         <main className="content"><div className="empty-state"><p>삭제된 항목</p></div></main>
       </div>
     )
   }
 
-  const openedAgo = lastNew ? Date.now() - new Date(lastNew.timestamp).getTime() : null
+  const openedAgo = lastNew ? daysBetween(lastNew.timestamp) : null
 
   return (
     <div className="detail">
@@ -67,15 +67,15 @@ export default function ItemDetail({ itemId, onBack, onLogEvent, onEdit }) {
               <div className="stat-label">개봉</div>
             </div>
           )}
-          {item.trackOpen && avgNewDur && (
+          {item.trackOpen && avgNewDur !== null && (
             <div className="stat-card">
-              <div className="stat-value">{formatDuration(avgNewDur)}</div>
+              <div className="stat-value">{avgNewDur}일</div>
               <div className="stat-label">개봉 주기</div>
             </div>
           )}
-          {item.trackOpen && openedAgo && openedAgo > 0 && (
+          {item.trackOpen && openedAgo !== null && openedAgo >= 0 && (
             <div className="stat-card">
-              <div className="stat-value" style={{ color: accent }}>{formatDuration(openedAgo)}</div>
+              <div className="stat-value" style={{ color: accent }}>{openedAgo}일</div>
               <div className="stat-label">개봉 후</div>
             </div>
           )}
@@ -97,7 +97,7 @@ export default function ItemDetail({ itemId, onBack, onLogEvent, onEdit }) {
                   />
                   {idx < events.length - 1 && <div className="tl-line" />}
                 </div>
-                <div className="tl-body">
+                <div className="tl-body" onClick={() => onEditEvent(evt.id)}>
                   <div className="tl-top">
                     <span className="tl-date">{formatDate(evt.timestamp)}</span>
                     {item.trackOpen && (
@@ -107,12 +107,13 @@ export default function ItemDetail({ itemId, onBack, onLogEvent, onEdit }) {
                     )}
                     <button
                       className="tl-delete"
-                      onClick={() => { if (confirm('이 기록을 삭제할까요?')) deleteEvent(evt.id) }}
+                      aria-label="기록 삭제"
+                      onClick={e => { e.stopPropagation(); deleteEvent(evt.id) }}
                     >&times;</button>
                   </div>
                   {evt.memo && <div className="tl-memo">{evt.memo}</div>}
-                  {isNew && openDur && (
-                    <div className="tl-open-dur">이전 개봉 후 {formatDuration(openDur)}</div>
+                  {isNew && openDur !== undefined && (
+                    <div className="tl-open-dur">이전 개봉 후 {openDur}일</div>
                   )}
                 </div>
               </div>
